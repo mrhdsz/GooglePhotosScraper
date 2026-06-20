@@ -67,6 +67,36 @@ pip install Pillow pillow-heif
 
 ## Usage
 
+### Everyday use (already set up)
+
+If you've **already** completed Setup (installed dependencies + Playwright) and
+run `login` at least once, here's exactly what to run from a brand-new Terminal
+window to grab the latest photos from an album:
+
+```bash
+# 1. Go to the project folder
+cd /Users/mjschil/Code/GooglePhotosScraper
+
+# 2. Activate the virtual environment (needed in every new Terminal session)
+source .venv/bin/activate
+
+# 3. Sync the album (downloads only photos you don't already have)
+python main.py sync "https://photos.google.com/album/AF1QipM2bdCjQBlSNteSCbLNY4rK1-R9ggJetXMQ5ZYv"
+```
+
+Notes:
+
+- You must `source .venv/bin/activate` once in **each** new Terminal session.
+  When it's active your prompt shows `(.venv)`. If you skip this you'll get
+  `ModuleNotFoundError: No module named 'playwright'`.
+- After the first sync of an album, the URL is remembered. If that's the only
+  album you've synced, you can simply run `python main.py sync` (no URL).
+- For a shared album, paste the full URL including any `?key=...`:
+  `python main.py sync "https://photos.google.com/share/AF1Qip...?key=..."`
+- Check what you have without downloading: `python main.py status`.
+
+The rest of this section documents each command in more detail.
+
 ### 1. Sign in (once)
 
 ```bash
