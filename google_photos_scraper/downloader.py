@@ -20,6 +20,7 @@ from urllib.parse import unquote
 from playwright.sync_api import BrowserContext
 
 from .manifest import Manifest, PhotoEntry
+from .metadata import extract_date_taken
 from .processors import ProcessorPipeline
 
 
@@ -94,6 +95,33 @@ def _download_url(entry: PhotoEntry) -> str:
     return entry.base_url + ("=dv" if entry.is_video else "=d")
 
 
+def _backfill_date_taken(
+    manifest: Manifest,
+    output_dir: str,
+    logger: Callable[[str], None] = print,
+) -> int:
+    """Populate date_taken for already-downloaded files that are missing it.
+
+    Lets existing manifests (created before date_taken existed) gain the field
+    cheaply on the next run, reading from the local files instead of re-fetching.
+    """
+    backfilled = 0
+    for entry in manifest.photos.values():
+        if not entry.downloaded or entry.date_taken or not entry.filename:
+            continue
+        filepath = os.path.join(output_dir, entry.filename)
+        if not os.path.exists(filepath):
+            continue
+        date_taken = extract_date_taken(filepath, entry.content_type)
+        if date_taken:
+            entry.date_taken = date_taken
+            backfilled += 1
+    if backfilled:
+        manifest.save()
+        logger(f"Filled in date_taken for {backfilled} existing file(s).")
+    return backfilled
+
+
 def download_photo(
     context: BrowserContext,
     entry: PhotoEntry,
@@ -131,6 +159,7 @@ def download_photo(
             from datetime import datetime, timezone
 
             entry.downloaded_at = datetime.now(timezone.utc).isoformat()
+            entry.date_taken = extract_date_taken(path, entry.content_type)
             return True
         except Exception as exc:  # network hiccup, timeout, etc.
             last_error = str(exc)
@@ -155,6 +184,9 @@ def download_pending(
     Saves the manifest after each successful download so progress is never lost.
     """
     os.makedirs(output_dir, exist_ok=True)
+
+    _backfill_date_taken(manifest, output_dir, logger)
+
     pending = manifest.pending_downloads()
     total = len(pending)
 

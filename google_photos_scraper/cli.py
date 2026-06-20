@@ -59,12 +59,43 @@ def _build_config(args: argparse.Namespace) -> Config:
     return Config.merge(config, overrides)
 
 
-def _resolve_album_url(config: Config, manifest_path: str) -> Optional[str]:
-    """Fall back to the album URL stored in an existing manifest."""
-    if config.album_url:
-        return config.album_url
-    if os.path.exists(manifest_path):
-        return Manifest.load(manifest_path).album_url
+def _find_album_ids(output_dir: str) -> list:
+    """List album ids that already have a manifest under output_dir."""
+    if not os.path.isdir(output_dir):
+        return []
+    ids = []
+    for name in sorted(os.listdir(output_dir)):
+        if os.path.exists(os.path.join(output_dir, name, "manifest.json")):
+            ids.append(name)
+    return ids
+
+
+def _album_id_from_value(value: str) -> Optional[str]:
+    """Turn a CLI value (full URL or bare id) into an album id."""
+    if not value:
+        return None
+    if value.startswith("http"):
+        return extract_album_id(value)
+    return value
+
+
+def _resolve_existing_album_id(config: Config, value: Optional[str]) -> Optional[str]:
+    """Resolve which existing album to operate on for download/status.
+
+    Uses an explicit value (URL or id) if given, otherwise auto-detects when
+    exactly one album exists under output_dir.
+    """
+    if value:
+        return _album_id_from_value(value)
+    found = _find_album_ids(config.output_dir)
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        _log(f"Error: no albums found under {config.output_dir}. Run `sync` "
+             "with an album URL first.")
+        return None
+    _log("Error: multiple albums found; specify which one (URL or id):\n  "
+         + "\n  ".join(found))
     return None
 
 
@@ -80,17 +111,32 @@ def cmd_login(args: argparse.Namespace) -> int:
 
 def cmd_scrape(args: argparse.Namespace, do_download: bool) -> int:
     config = _build_config(args)
-    album_url = _resolve_album_url(config, config.manifest_path)
-    if not album_url:
-        _log("Error: no album URL provided. Pass it as the first argument or "
-             "use --album-url.")
-        return 2
 
-    album_id = extract_album_id(album_url)
-    os.makedirs(config.output_dir, exist_ok=True)
+    # Determine the album id (and thus its subfolder) from the URL when given,
+    # otherwise auto-detect a single existing album so re-runs work without it.
+    album_url = config.album_url
+    if album_url:
+        album_id = extract_album_id(album_url)
+        if not album_id:
+            _log("Error: could not parse an album id from the given URL.")
+            return 2
+    else:
+        album_id = _resolve_existing_album_id(config, None)
+        if not album_id:
+            _log("Pass the Google Photos album URL as the first argument.")
+            return 2
+
+    config.album_id = album_id
+    os.makedirs(config.album_dir, exist_ok=True)
+
     manifest = Manifest.load(
         config.manifest_path, album_url=album_url, album_id=album_id
     )
+    # When re-running without a URL, recover it from the stored manifest.
+    album_url = album_url or manifest.album_url
+    if not album_url:
+        _log("Error: no album URL available to scrape for this album.")
+        return 2
     manifest.album_url = album_url
     manifest.album_id = album_id
 
@@ -124,7 +170,7 @@ def cmd_scrape(args: argparse.Namespace, do_download: bool) -> int:
             download_pending(
                 context=context,
                 manifest=manifest,
-                output_dir=config.output_dir,
+                output_dir=config.album_dir,
                 pipeline=pipeline,
                 timeout_ms=config.download_timeout_ms,
                 retries=config.download_retries,
@@ -140,6 +186,11 @@ def cmd_scrape(args: argparse.Namespace, do_download: bool) -> int:
 
 def cmd_download(args: argparse.Namespace) -> int:
     config = _build_config(args)
+    album_id = _resolve_existing_album_id(config, getattr(args, "album", None))
+    if not album_id:
+        return 2
+    config.album_id = album_id
+
     if not os.path.exists(config.manifest_path):
         _log(f"Error: no manifest found at {config.manifest_path}. Run `sync` "
              "or `scrape` first.")
@@ -157,7 +208,7 @@ def cmd_download(args: argparse.Namespace) -> int:
         download_pending(
             context=context,
             manifest=manifest,
-            output_dir=config.output_dir,
+            output_dir=config.album_dir,
             pipeline=pipeline,
             timeout_ms=config.download_timeout_ms,
             retries=config.download_retries,
@@ -173,13 +224,27 @@ def cmd_download(args: argparse.Namespace) -> int:
 
 def cmd_status(args: argparse.Namespace) -> int:
     config = _build_config(args)
-    if not os.path.exists(config.manifest_path):
-        _log(f"No manifest found at {config.manifest_path}.")
+
+    requested = getattr(args, "album", None)
+    if requested:
+        album_ids = [_album_id_from_value(requested)]
+    else:
+        album_ids = _find_album_ids(config.output_dir)
+    if not album_ids or album_ids == [None]:
+        _log(f"No albums found under {config.output_dir}.")
         return 2
-    manifest = Manifest.load(config.manifest_path)
-    _log(f"Album: {manifest.album_url}")
-    _log(f"Updated: {manifest.updated_at}")
-    _print_stats(manifest)
+
+    for album_id in album_ids:
+        config.album_id = album_id
+        if not os.path.exists(config.manifest_path):
+            _log(f"[{album_id}] no manifest found.")
+            continue
+        manifest = Manifest.load(config.manifest_path)
+        _log(f"Album id: {album_id}")
+        _log(f"  URL: {manifest.album_url}")
+        _log(f"  Directory: {config.album_dir}")
+        _log(f"  Updated: {manifest.updated_at}")
+        _print_stats(manifest)
     return 0
 
 
@@ -189,6 +254,7 @@ def _print_stats(manifest: Manifest) -> None:
         "Manifest stats: "
         f"{stats['total']} total | {stats['downloaded']} downloaded | "
         f"{stats['pending']} pending | {stats['videos']} videos | "
+        f"{stats['with_date_taken']} with date taken | "
         f"{stats['missing_base_url']} without image URL"
     )
 
@@ -196,7 +262,8 @@ def _print_stats(manifest: Manifest) -> None:
 def _add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--output-dir", dest="output_dir",
-        help="Where to save photos and the manifest (default ./downloads).",
+        help="Base downloads directory; each album gets its own subfolder here "
+             "named by album id (default ./downloads).",
     )
     parser.add_argument(
         "--user-data-dir", dest="user_data_dir",
@@ -220,7 +287,8 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
 def _add_scrape_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "album_url", nargs="?",
-        help="Google Photos album URL. Optional if a manifest already exists.",
+        help="Google Photos album URL (/album/... or shared /share/...?key=...). "
+             "Optional if a manifest already exists.",
     )
     parser.add_argument("--album-url", dest="album_url", help=argparse.SUPPRESS)
     parser.add_argument("--max-scrolls", dest="max_scrolls", type=int)
@@ -273,11 +341,19 @@ def build_parser() -> argparse.ArgumentParser:
         "download", help="Download pending items from an existing manifest."
     )
     _add_common_args(p_download)
+    p_download.add_argument(
+        "album", nargs="?",
+        help="Album URL or id. Optional if only one album exists locally.",
+    )
     _add_download_args(p_download)
     p_download.set_defaults(func=cmd_download)
 
     p_status = sub.add_parser("status", help="Show manifest statistics.")
     _add_common_args(p_status)
+    p_status.add_argument(
+        "album", nargs="?",
+        help="Album URL or id. Omit to show all local albums.",
+    )
     p_status.set_defaults(func=cmd_status)
 
     return parser

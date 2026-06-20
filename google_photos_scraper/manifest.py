@@ -33,6 +33,11 @@ class PhotoEntry:
     is_video: bool = False
     label: str = ""
 
+    # When the photo/video was originally taken, as an ISO 8601 string
+    # (e.g. "2023-05-05T15:45:00"). Populated from the file's EXIF metadata
+    # after download; None if no capture date could be determined.
+    date_taken: Optional[str] = None
+
     # Download state
     downloaded: bool = False
     filename: Optional[str] = None
@@ -158,10 +163,12 @@ class Manifest:
         downloaded = sum(1 for e in self.photos.values() if e.downloaded)
         videos = sum(1 for e in self.photos.values() if e.is_video)
         no_url = sum(1 for e in self.photos.values() if not e.base_url)
+        with_date = sum(1 for e in self.photos.values() if e.date_taken)
         return {
             "total": total,
             "downloaded": downloaded,
             "pending": total - downloaded,
             "videos": videos,
             "missing_base_url": no_url,
+            "with_date_taken": with_date,
         }

@@ -83,9 +83,28 @@ Enter. The session is saved in `./.gp_profile` and reused after this.
 python main.py sync "https://photos.google.com/album/AF1QipM2bdCjQBlSNteSCbLNY4rK1-R9ggJetXMQ5ZYv"
 ```
 
-This scrolls the whole album, writes `downloads/manifest.json`, and downloads any
-photos not already downloaded into `downloads/`. Re-run it anytime to fetch only
-newly added photos.
+This scrolls the whole album and stores everything in a per-album subfolder
+named by the album id parsed from the URL, so multiple albums never co-mingle:
+
+```
+downloads/
+  AF1QipM2bdCjQBlSNteSCbLNY4rK1-R9ggJetXMQ5ZYv/
+    manifest.json
+    IMG_1234.jpg
+    ...
+```
+
+Re-run it anytime to fetch only newly added photos.
+
+Both URL styles are supported:
+
+- Your own albums: `https://photos.google.com/album/AF1Qip...`
+- Shared albums (from you or another account), with or without a `key`:
+  - `https://photos.google.com/share/AF1Qip...?key=...`
+  - `https://photos.google.com/share/AF1Qip...`
+
+Pass the full shared URL (including any `?key=...`) so the session can open it;
+the folder is named by the id after `/share/` (or `/album/`).
 
 ### Other commands
 
@@ -93,21 +112,24 @@ newly added photos.
 # Scrape/refresh the manifest only, no downloads:
 python main.py scrape "<album-url>"
 
-# Download whatever is still pending from an existing manifest:
-python main.py download
+# Download whatever is still pending for an album (URL or id; optional if you
+# only have one album locally):
+python main.py download "<album-url-or-id>"
 
-# Show manifest statistics:
+# Show statistics. Omit the album to list all local albums:
 python main.py status
+python main.py status "<album-url-or-id>"
 ```
 
-After the first sync, the album URL is remembered in the manifest, so you can
-omit it: `python main.py sync`.
+After the first sync, the album URL is remembered in that album's manifest. If
+you only have one album locally you can omit it entirely (`python main.py sync`);
+with multiple albums, pass the URL or id so the right subfolder is used.
 
 ### Useful flags
 
 | Flag | Purpose |
 | --- | --- |
-| `--output-dir DIR` | Where to save photos + manifest (default `./downloads`). |
+| `--output-dir DIR` | Base downloads dir; each album gets a subfolder by id (default `./downloads`). |
 | `--user-data-dir DIR` | Browser profile holding the login (default `./.gp_profile`). |
 | `--headed` | Show the browser window (handy for debugging). |
 | `--browser-channel chrome` | Use installed Chrome instead of bundled Chromium. |
@@ -135,7 +157,8 @@ python main.py sync --config config.yaml
 
 ## The manifest
 
-`downloads/manifest.json` records every photo ever seen and its state:
+`downloads/<album-id>/manifest.json` records every photo ever seen in that
+album and its state:
 
 ```json
 {
@@ -147,6 +170,7 @@ python main.py sync --config config.yaml
       "id": "AF1Qip...",
       "base_url": "https://lh3.googleusercontent.com/...",
       "is_video": false,
+      "date_taken": "2023-05-05T15:45:00",
       "downloaded": true,
       "filename": "IMG_1234.jpg",
       "size_bytes": 3145728,
@@ -162,6 +186,21 @@ python main.py sync --config config.yaml
 A photo counts as *new* if its id is missing from the manifest, or present but
 not yet `downloaded`. The manifest is saved after each download, so an
 interrupted run resumes cleanly.
+
+### `date_taken`
+
+Each photo gets a `date_taken` field (ISO 8601, e.g. `"2023-05-05T15:45:00"`)
+read from the file's EXIF capture date right after it downloads. Resolution
+order is `DateTimeOriginal` → `DateTimeDigitized` → `DateTime`; it's `null` when
+no capture date is present (e.g. most videos, or screenshots without EXIF).
+
+- JPEGs work with **no extra dependencies** thanks to a small built-in EXIF
+  reader.
+- Installing `Pillow` (and `pillow-heif` for HEIC) extends extraction to PNG,
+  TIFF, WEBP, and HEIC/HEIF.
+- If you already had downloads from before this field existed, the next `sync`
+  or `download` run backfills `date_taken` by reading your local files (no
+  re-downloading needed).
 
 ## Extending: post-download image processing
 

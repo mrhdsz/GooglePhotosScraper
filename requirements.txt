@@ -3,8 +3,9 @@ playwright>=1.44.0
 PyYAML>=6.0
 tqdm>=4.66.0
 
-# Optional dependencies used by the example image processors.
-# Install these only if you enable the corresponding processor
-# (e.g. converting HEIC -> JPEG):
+# Optional dependencies.
+# - Pillow extends "date taken" (EXIF) extraction beyond JPEG to PNG/TIFF/WEBP
+#   (JPEG already works without it) and is used by the HEIC -> JPEG processor.
+# - pillow-heif adds HEIC/HEIF support (date extraction + conversion).
 #   Pillow>=10.0.0
 #   pillow-heif>=0.16.0

@@ -24,7 +24,9 @@ from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError
 from .manifest import Manifest
 
 
-ALBUM_ID_RE = re.compile(r"/album/([^/?#]+)")
+# Matches both owned albums (/album/<id>) and shared albums
+# (/share/<id>[?key=...]). The id is the path segment after album/ or share/.
+ALBUM_ID_RE = re.compile(r"/(?:album|share)/([^/?#]+)")
 
 # Pull every rendered grid item out of the page in one round-trip.
 GRID_EXTRACT_JS = r"""

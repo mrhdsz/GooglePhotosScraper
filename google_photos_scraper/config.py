@@ -28,6 +28,10 @@ class Config:
 
     # Album / IO
     album_url: Optional[str] = None
+    # The album id (parsed from the URL). Each album is stored in its own
+    # subfolder of output_dir so multiple albums never co-mingle.
+    album_id: Optional[str] = None
+    # Base directory that holds one subfolder per album.
     output_dir: str = DEFAULT_OUTPUT_DIR
     user_data_dir: str = DEFAULT_USER_DATA_DIR
 
@@ -61,8 +65,18 @@ class Config:
         return asdict(self)
 
     @property
+    def album_dir(self) -> str:
+        """Directory for this album's photos + manifest.
+
+        Falls back to output_dir when no album id is known yet.
+        """
+        if self.album_id:
+            return os.path.join(self.output_dir, self.album_id)
+        return self.output_dir
+
+    @property
     def manifest_path(self) -> str:
-        return os.path.join(self.output_dir, "manifest.json")
+        return os.path.join(self.album_dir, "manifest.json")
 
     @classmethod
     def from_file(cls, path: str) -> "Config":
