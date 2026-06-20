@@ -1,0 +1,10 @@
+# Core dependencies
+playwright>=1.44.0
+PyYAML>=6.0
+tqdm>=4.66.0
+
+# Optional dependencies used by the example image processors.
+# Install these only if you enable the corresponding processor
+# (e.g. converting HEIC -> JPEG):
+#   Pillow>=10.0.0
+#   pillow-heif>=0.16.0

@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Project runtime data
+downloads/
+*.profile/
+.gp_profile/
+browser_profile/
+manifest.json
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
